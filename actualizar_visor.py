@@ -266,7 +266,40 @@ denominador_estable = np.maximum(hc_mm_dia, 1.2)
 anomalia_pct = ((fc_mm_dia - hc_mm_dia) / denominador_estable) * 100.0
 anomalia_pct = anomalia_pct.clip(-50.0, 50.0).rio.write_crs("EPSG:4326")
 anomalia_pct.rio.to_raster("anomalia_seas5_6m_sa.tif")
+# Procesar cuencas HydroBASINS
+print("Procesando cuencas HydroBASINS...")
+shp_cuencas = "hybas_sa_lev06_v1c.shp"
+if not os.path.exists(shp_cuencas):
+    with zipfile.ZipFile("hybas_sa_lev06_v1c.zip", "r") as z:
+        z.extractall(".")
 
+cuencas = gpd.read_file(shp_cuencas).to_crs("EPSG:4326")
+aguas_arriba_map = {}
+for _, row in cuencas[["HYBAS_ID", "NEXT_DOWN"]].iterrows():
+    aguas_arriba_map.setdefault(row["NEXT_DOWN"], []).append(row["HYBAS_ID"])
+
+def obtener_subcuencas(hybas_id):
+    visitadas, pila = set(), [hybas_id]
+    while pila:
+        act = pila.pop()
+        if act not in visitadas:
+            visitadas.add(act)
+            pila.extend(aguas_arriba_map.get(act, []))
+    return list(visitadas)
+
+represas_cuenca = gpd.sjoin_nearest(
+    represas.to_crs("EPSG:3857"),
+    cuencas[["HYBAS_ID", "geometry"]].to_crs("EPSG:3857"),
+    how="left"
+).to_crs("EPSG:4326")
+
+poligonos, num_sub = [], []
+for _, row in represas_cuenca.iterrows():
+    ids = obtener_subcuencas(row["HYBAS_ID"])
+    num_sub.append(len(ids))
+    poligonos.append(unary_union(cuencas[cuencas["HYBAS_ID"].isin(ids)].geometry))
+
+gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
 # ==========================================
 # 4. EXPORTAR PNG (BANDA DISCRETA ESTILO NOAA), JSON Y GEOJSON
 # ==========================================
