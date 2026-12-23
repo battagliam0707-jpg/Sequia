@@ -944,14 +944,7 @@
                 const { west, east, north, south } = sequiaRasterBounds;
 
                 // Paleta original del PNG vs su color real invertido (Sequía <-> Superávit)
-                const COLOR_INVERSION_MAP = [
-                    { src: [186, 28, 28],   dst: [28, 79, 216],   score: 10, anom: 20.0  }, // Rojo -> Azul (Superávit > +15%)
-                    { src: [249, 115, 22],  dst: [16, 186, 129],  score: 25, anom: 9.0   }, // Naranja -> Verde (Húmedo +4..+15%)
-                    { src: [250, 204, 20],  dst: [16, 186, 129],  score: 25, anom: 6.0   }, // Amarillo -> Verde claro (Húmedo +4..+15%)
-                    { src: [226, 232, 241], dst: [226, 232, 241], score: 45, anom: 0.0   }, // Blanco/Gris -> Normal (-4..+4%)
-                    { src: [16, 186, 129],  dst: [249, 115, 22],  score: 80, anom: -18.0 }, // Verde -> Naranja (Déficit moderado -25..-12%)
-                    { src: [28, 79, 216],   dst: [186, 28, 28],   score: 95, anom: -28.0 }  // Azul -> Rojo (Sequía severa < -25%)
-                ];
+                const COLOR_INVERSION_MAP = {};
 
                 function matchSrcBand(r, g, b) {
                     let best = COLOR_INVERSION_MAP[3];
