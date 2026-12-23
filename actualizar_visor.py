@@ -188,192 +188,205 @@ anio_emision = ahora_utc.year
 mes_emision = ahora_utc.month
 fecha_emision_str = f"{anio_emision}-{mes_emision:02d}-01"
 
-c_cds = cdsapi.Client(
-    retry_max=3,
-    sleep_max=15,
-    timeout=60,
-)
-
-# 1. Pronóstico actual (6 meses hacia adelante desde el mes en curso)
-c_cds.retrieve(
-    "seasonal-monthly-single-levels",
-    {
-        "originating_centre": "ecmwf",
-        "system": "51",
-        "variable": "total_precipitation",
-        "product_type": "monthly_mean",
-        "year": [f"{anio_emision}"],
-        "month": [f"{mes_emision:02d}"],
-        "leadtime_month": ["1", "2", "3", "4", "5", "6"],
-        "area": [15, -85, -60, -30],
-        "data_format": "netcdf",
-    },
-    "seas5_forecast.nc",
-)
-# Archivo de caché local para no volver a pedir la climatología todos los meses
 hc_file = "climatologia_ref_seas5.nc"
+cds_disponible = False
 
-if not os.path.exists(hc_file):
-  print(
-      "Descargando climatología de referencia (solo la primera vez, 3"
-      " años)..."
-  )
-  c_cds.retrieve(
-      "seasonal-monthly-single-levels",
-      {
-          "originating_centre": "ecmwf",
-          "system": "51",
-          "variable": "total_precipitation",
-          "product_type": "monthly_mean",
-          "year": [
-              "2023",
-              "2024",
-              "2025",
-          ],  # Mucho más liviano que 1993-2016
-          "month": [
-              f"{mes_emision:02d}"
-          ],  # O el mismo mes que uses en el forecast (ej: "12")
-          "leadtime_month": ["1", "2", "3", "4", "5", "6"],
-          "area": [15, -85, -60, -30],
-          "data_format": "netcdf",
-      },
-      hc_file,
-  )
-else:
-  print(
-      f"Usando climatología en caché ({hc_file}). Se omite descarga histórica."
-  )
+try:
+    c_cds = cdsapi.Client(
+        retry_max=3,
+        sleep_max=15,
+        timeout=60,
+    )
 
-ds_fc = xr.open_dataset("seas5_forecast.nc")
-ds_hc = xr.open_dataset(hc_file)
+    # 1. Pronóstico actual (6 meses hacia adelante desde el mes en curso)
+    c_cds.retrieve(
+        "seasonal-monthly-single-levels",
+        {
+            "originating_centre": "ecmwf",
+            "system": "51",
+            "variable": "total_precipitation",
+            "product_type": "monthly_mean",
+            "year": [f"{anio_emision}"],
+            "month": [f"{mes_emision:02d}"],
+            "leadtime_month": ["1", "2", "3", "4", "5", "6"],
+            "area": [15, -85, -60, -30],
+            "data_format": "netcdf",
+        },
+        "seas5_forecast.nc",
+    )
 
-var_fc = "tprate" if "tprate" in ds_fc.data_vars else list(ds_fc.data_vars)[0]
-var_hc = "tprate" if "tprate" in ds_hc.data_vars else list(ds_hc.data_vars)[0]
+    # Archivo de caché local para no volver a pedir la climatología todos los meses
+    if not os.path.exists(hc_file):
+        print(
+            "Descargando climatología de referencia (solo la primera vez, 3"
+            " años)..."
+        )
+        c_cds.retrieve(
+            "seasonal-monthly-single-levels",
+            {
+                "originating_centre": "ecmwf",
+                "system": "51",
+                "variable": "total_precipitation",
+                "product_type": "monthly_mean",
+                "year": [
+                    "2023",
+                    "2024",
+                    "2025",
+                ],  # Mucho más liviano que 1993-2016
+                "month": [
+                    f"{mes_emision:02d}"
+                ],  # O el mismo mes que uses en el forecast (ej: "12")
+                "leadtime_month": ["1", "2", "3", "4", "5", "6"],
+                "area": [15, -85, -60, -30],
+                "data_format": "netcdf",
+            },
+            hc_file,
+        )
+    else:
+        print(
+            f"Usando climatología en caché ({hc_file}). Se omite descarga histórica."
+        )
 
-da_fc = preparar_sudamerica(ds_fc[var_fc])
-da_hc = preparar_sudamerica(ds_hc[var_hc])
+    cds_disponible = True
+except Exception as e:
+    print(f"Aviso: Copernicus CDS no disponible ({e}). Se mantienen los últimos datos SEAS5.")
 
-fc_6m = da_fc.mean(dim=[d for d in da_fc.dims if d not in ["x", "y"]], skipna=True).compute()
-hc_6m = da_hc.mean(dim=[d for d in da_hc.dims if d not in ["x", "y"]], skipna=True).compute()
-hc_6m = hc_6m.interp_like(fc_6m, method="nearest")
+if cds_disponible and os.path.exists("seas5_forecast.nc") and os.path.exists(hc_file):
+    ds_fc = xr.open_dataset("seas5_forecast.nc")
+    ds_hc = xr.open_dataset(hc_file)
 
-# Normalizar unidades (si viene en m/s ~ 1e-8, convertir a mm/día multiplicando por 86400 * 1000)
-med_hc = float(np.nanmedian(hc_6m.values))
-if med_hc < 1e-4:
-    fc_mm_dia = fc_6m * 86400000.0
-    hc_mm_dia = hc_6m * 86400000.0
-else:
-    fc_mm_dia = fc_6m
-    hc_mm_dia = hc_6m
-# Evitar explosión porcentual en zonas áridas (< 0.8 mm/día base) amortiguando el denominador
-denominador_estable = np.maximum(hc_mm_dia, 1.2)
-anomalia_pct = ((fc_mm_dia - hc_mm_dia) / denominador_estable) * 100.0
-anomalia_pct = anomalia_pct.clip(-50.0, 50.0).rio.write_crs("EPSG:4326")
-anomalia_pct.rio.to_raster("anomalia_seas5_6m_sa.tif")
-# Procesar cuencas HydroBASINS
-print("Procesando cuencas HydroBASINS...")
-shp_cuencas = "hybas_sa_lev06_v1c.shp"
-if not os.path.exists(shp_cuencas):
-    with zipfile.ZipFile("hybas_sa_lev06_v1c.zip", "r") as z:
-        z.extractall(".")
+    var_fc = "tprate" if "tprate" in ds_fc.data_vars else list(ds_fc.data_vars)[0]
+    var_hc = "tprate" if "tprate" in ds_hc.data_vars else list(ds_hc.data_vars)[0]
 
-cuencas = gpd.read_file(shp_cuencas).to_crs("EPSG:4326")
-aguas_arriba_map = {}
-for _, row in cuencas[["HYBAS_ID", "NEXT_DOWN"]].iterrows():
-    aguas_arriba_map.setdefault(row["NEXT_DOWN"], []).append(row["HYBAS_ID"])
+    da_fc = preparar_sudamerica(ds_fc[var_fc])
+    da_hc = preparar_sudamerica(ds_hc[var_hc])
 
-def obtener_subcuencas(hybas_id):
-    visitadas, pila = set(), [hybas_id]
-    while pila:
-        act = pila.pop()
-        if act not in visitadas:
-            visitadas.add(act)
-            pila.extend(aguas_arriba_map.get(act, []))
-    return list(visitadas)
+    fc_6m = da_fc.mean(dim=[d for d in da_fc.dims if d not in ["x", "y"]], skipna=True).compute()
+    hc_6m = da_hc.mean(dim=[d for d in da_hc.dims if d not in ["x", "y"]], skipna=True).compute()
+    hc_6m = hc_6m.interp_like(fc_6m, method="nearest")
 
-represas_cuenca = gpd.sjoin_nearest(
-    represas.to_crs("EPSG:3857"),
-    cuencas[["HYBAS_ID", "geometry"]].to_crs("EPSG:3857"),
-    how="left"
-).to_crs("EPSG:4326")
+    # Normalizar unidades (si viene en m/s ~ 1e-8, convertir a mm/día multiplicando por 86400 * 1000)
+    med_hc = float(np.nanmedian(hc_6m.values))
+    if med_hc < 1e-4:
+        fc_mm_dia = fc_6m * 86400000.0
+        hc_mm_dia = hc_6m * 86400000.0
+    else:
+        fc_mm_dia = fc_6m
+        hc_mm_dia = hc_6m
 
-poligonos, num_sub = [], []
-for _, row in represas_cuenca.iterrows():
-    ids = obtener_subcuencas(row["HYBAS_ID"])
-    num_sub.append(len(ids))
-    poligonos.append(unary_union(cuencas[cuencas["HYBAS_ID"].isin(ids)].geometry))
+    # Evitar explosión porcentual en zonas áridas (< 0.8 mm/día base) amortiguando el denominador
+    denominador_estable = np.maximum(hc_mm_dia, 1.2)
+    anomalia_pct = ((fc_mm_dia - hc_mm_dia) / denominador_estable) * 100.0
+    anomalia_pct = anomalia_pct.clip(-50.0, 50.0).rio.write_crs("EPSG:4326")
+    anomalia_pct.rio.to_raster("anomalia_seas5_6m_sa.tif")
 
-gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
-# ==========================================
-# 4. EXPORTAR PNG (BANDA DISCRETA ESTILO NOAA), JSON Y GEOJSON
-# ==========================================
-da_r = rioxarray.open_rasterio("anomalia_seas5_6m_sa.tif").squeeze()
-min_lon, min_lat, max_lon, max_lat = da_r.rio.bounds()
+    # Procesar cuencas HydroBASINS
+    print("Procesando cuencas HydroBASINS...")
+    shp_cuencas = "hybas_sa_lev06_v1c.shp"
+    if not os.path.exists(shp_cuencas):
+        with zipfile.ZipFile("hybas_sa_lev06_v1c.zip", "r") as z:
+            z.extractall(".")
 
-# Muestrear DIRECTAMENTE desde da_r (la misma matriz que pinta el PNG)
-LIMITE = 30.0
-resultados_represas = {}
-for idx, row in represas.iterrows():
-    val_px = float(da_r.sel(x=row["lon"], y=row["lat"], method="nearest").values)
-    anom = round(val_px, 1) if not np.isnan(val_px) else 0.0
-    r_clima = round(float(np.clip(((LIMITE - anom) / (2.0 * LIMITE)) * 100.0, 0, 100)), 1)
-    vuln_embalse = 100.0 - float(row["nivel_embalse"])
-    r_oper = round((0.65 * r_clima) + (0.35 * vuln_embalse), 1)
-    dam_id = row["id"]
+    cuencas = gpd.read_file(shp_cuencas).to_crs("EPSG:4326")
+    aguas_arriba_map = {}
+    for _, row in cuencas[["HYBAS_ID", "NEXT_DOWN"]].iterrows():
+        aguas_arriba_map.setdefault(row["NEXT_DOWN"], []).append(row["HYBAS_ID"])
 
-    # Log de diagnóstico en Actions para verificar que coincide con el mapa
-    if dam_id in ["BELO_MONTE", "TUCURUI", "ITAIPU", "YACYRETA"]:
-        print(f"[DEBUG] {dam_id}: lon={row['lon']}, lat={row['lat']} -> anomalia_pct={anom}%")
+    def obtener_subcuencas(hybas_id):
+        visitadas, pila = set(), [hybas_id]
+        while pila:
+            act = pila.pop()
+            if act not in visitadas:
+                visitadas.add(act)
+                pila.extend(aguas_arriba_map.get(act, []))
+        return list(visitadas)
 
-    resultados_represas[dam_id] = {
-        "nivel_embalse": float(row["nivel_embalse"]),
-        "fuente_nivel": str(row["fuente_nivel"]),
-        "fecha_nivel": str(row["fecha_nivel"]),
-        "anomalia_pct": anom,
-        "riesgo_climatico": r_clima,
-        "riesgo_operativo": r_oper,
-        "subcuencas_aporte": int(num_sub[idx])
+    represas_cuenca = gpd.sjoin_nearest(
+        represas.to_crs("EPSG:3857"),
+        cuencas[["HYBAS_ID", "geometry"]].to_crs("EPSG:3857"),
+        how="left"
+    ).to_crs("EPSG:4326")
+
+    poligonos, num_sub = [], []
+    for _, row in represas_cuenca.iterrows():
+        ids = obtener_subcuencas(row["HYBAS_ID"])
+        num_sub.append(len(ids))
+        poligonos.append(unary_union(cuencas[cuencas["HYBAS_ID"].isin(ids)].geometry))
+
+    gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
+
+    # ==========================================
+    # 4. EXPORTAR PNG (BANDA DISCRETA ESTILO NOAA), JSON Y GEOJSON
+    # ==========================================
+    da_r = rioxarray.open_rasterio("anomalia_seas5_6m_sa.tif").squeeze()
+    min_lon, min_lat, max_lon, max_lat = da_r.rio.bounds()
+
+    # Muestrear DIRECTAMENTE desde da_r (la misma matriz que pinta el PNG)
+    LIMITE = 30.0
+    resultados_represas = {}
+    for idx, row in represas.iterrows():
+        val_px = float(da_r.sel(x=row["lon"], y=row["lat"], method="nearest").values)
+        anom = round(val_px, 1) if not np.isnan(val_px) else 0.0
+        r_clima = round(float(np.clip(((LIMITE - anom) / (2.0 * LIMITE)) * 100.0, 0, 100)), 1)
+        vuln_embalse = 100.0 - float(row["nivel_embalse"])
+        r_oper = round((0.65 * r_clima) + (0.35 * vuln_embalse), 1)
+        dam_id = row["id"]
+
+        # Log de diagnóstico en Actions para verificar que coincide con el mapa
+        if dam_id in ["BELO_MONTE", "TUCURUI", "ITAIPU", "YACYRETA"]:
+            print(f"[DEBUG] {dam_id}: lon={row['lon']}, lat={row['lat']} -> anomalia_pct={anom}%")
+
+        resultados_represas[dam_id] = {
+            "nivel_embalse": float(row["nivel_embalse"]),
+            "fuente_nivel": str(row["fuente_nivel"]),
+            "fecha_nivel": str(row["fecha_nivel"]),
+            "anomalia_pct": anom,
+            "riesgo_climatico": r_clima,
+            "riesgo_operativo": r_oper,
+            "subcuencas_aporte": int(num_sub[idx])
+        }
+
+    vals = da_r.values.astype(float)
+    # 6 bandas discretas claras (de sequía severa a muy húmedo)
+    bounds_anom = [-100, -25, -12, -4, 4, 15, 100]
+    colores_anom = [
+        "#b91c1c",  # < -25%: Sequía severa (Rojo)
+        "#f97316",  # -25% a -12%: Déficit moderado (Naranja)
+        "#facc15",  # -12% a -4%: Levemente seco (Amarillo)
+        "#e2e8f0",  # -4% a +4%: Normal climatológico (Gris/blanco neutro)
+        "#10b981",  # +4% a +15%: Ligeramente húmedo (Verde esmeralda)
+        "#1d4ed8"   # > +15%: Superávit / Muy húmedo (Azul)
+    ]
+    cmap_disc = ListedColormap(colores_anom)
+    norm_disc = BoundaryNorm(bounds_anom, cmap_disc.N)
+
+    rgba = cmap_disc(norm_disc(vals))
+    # Dejar ligeramente translúcida la banda normal (-4% a +4%) para que no tape el relieve
+    es_normal = (vals >= -4.0) & (vals <= 4.0)
+    rgba[..., 3] = np.where(np.isnan(vals), 0.0, np.where(es_normal, 0.35, 0.88))
+    plt.imsave("sequia_anomalia_6m.png", rgba)
+
+    salida_json = {
+        "fecha_emision": fecha_emision_str,
+        "actualizado_utc": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC"),
+        "bounds": {
+            "west": float(min_lon),
+            "south": float(min_lat),
+            "east": float(max_lon),
+            "north": float(max_lat)
+        },
+        "represas": resultados_represas
     }
 
-vals = da_r.values.astype(float)
-# 6 bandas discretas claras (de sequía severa a muy húmedo)
-bounds_anom = [-100, -25, -12, -4, 4, 15, 100]
-colores_anom = [
-    "#b91c1c",  # < -25%: Sequía severa (Rojo)
-    "#f97316",  # -25% a -12%: Déficit moderado (Naranja)
-    "#facc15",  # -12% a -4%: Levemente seco (Amarillo)
-    "#e2e8f0",  # -4% a +4%: Normal climatológico (Gris/blanco neutro)
-    "#10b981",  # +4% a +15%: Ligeramente húmedo (Verde esmeralda)
-    "#1d4ed8"   # > +15%: Superávit / Muy húmedo (Azul)
-]
-cmap_disc = ListedColormap(colores_anom)
-norm_disc = BoundaryNorm(bounds_anom, cmap_disc.N)
+    with open("datos_sequia_seas5.json", "w", encoding="utf-8") as f:
+        json.dump(salida_json, f, ensure_ascii=False, indent=2)
 
-rgba = cmap_disc(norm_disc(vals))
-# Dejar ligeramente translúcida la banda normal (-4% a +4%) para que no tape el relieve
-es_normal = (vals >= -4.0) & (vals <= 4.0)
-rgba[..., 3] = np.where(np.isnan(vals), 0.0, np.where(es_normal, 0.35, 0.88))
-plt.imsave("sequia_anomalia_6m.png", rgba)
+    cuencas_export = gdf_captacion.copy()
+    cuencas_export["id"] = represas["id"].values
+    cuencas_export["nombre"] = represas["nombre"].values
+    cuencas_export["geometry"] = cuencas_export.geometry.simplify(0.02, preserve_topology=True)
+    cuencas_export.to_file("cuencas_captacion.geojson", driver="GeoJSON")
 
-salida_json = {
-    "fecha_emision": fecha_emision_str,
-    "actualizado_utc": datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC"),
-    "bounds": {
-        "west": float(min_lon),
-        "south": float(min_lat),
-        "east": float(max_lon),
-        "north": float(max_lat)
-    },
-    "represas": resultados_represas
-}
-
-with open("datos_sequia_seas5.json", "w", encoding="utf-8") as f:
-    json.dump(salida_json, f, ensure_ascii=False, indent=2)
-
-cuencas_export = gdf_captacion.copy()
-cuencas_export["id"] = represas["id"].values
-cuencas_export["nombre"] = represas["nombre"].values
-cuencas_export["geometry"] = cuencas_export.geometry.simplify(0.02, preserve_topology=True)
-cuencas_export.to_file("cuencas_captacion.geojson", driver="GeoJSON")
-
-print("Exportados sequia_anomalia_6m.png, datos_sequia_seas5.json y cuencas_captacion.geojson correctamente.")
+    print("Exportados sequia_anomalia_6m.png, datos_sequia_seas5.json y cuencas_captacion.geojson correctamente.")
+else:
+    print("Se omitió la actualización de SEAS5 porque Copernicus CDS no estuvo disponible. Se conservan los archivos actuales.")
