@@ -301,7 +301,12 @@ for _, row in represas_cuenca.iterrows():
 
 gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
 # Muestreo directo en la coordenada exacta de cada represa para coincidir con el píxel del mapa
-stats = zonal_stats(represas.geometry, "anomalia_seas5_6m_sa.tif", stats=["mean"], all_touched=True)
+# Promedio de cuenca cercana: buffer de 100 km alrededor de cada represa
+# (se usa EPSG:3857 para medir en metros y luego se vuelve a EPSG:4326)
+radio_metros = 100_000  # 100 km; puedes bajarlo a 50_000 (50 km) si quieres aún más local
+cuencas_cercanas = represas.to_crs("EPSG:3857").buffer(radio_metros).to_crs("EPSG:4326")
+
+stats = zonal_stats(cuencas_cercanas, "anomalia_seas5_6m_sa.tif", stats=["mean"], all_touched=True)
 
 LIMITE = 30.0
 resultados_represas = {}
