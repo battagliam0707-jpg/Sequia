@@ -191,8 +191,21 @@ fecha_emision_str = f"{anio_emision}-{mes_emision:02d}-01"
 c_cds = cdsapi.Client()
 
 # 1. Pronóstico actual (6 meses hacia adelante desde el mes en curso)
-import os
-
+c_cds.retrieve(
+    "seasonal-monthly-single-levels",
+    {
+        "originating_centre": "ecmwf",
+        "system": "51",
+        "variable": "total_precipitation",
+        "product_type": "monthly_mean",
+        "year": [f"{anio_emision}"],
+        "month": [f"{mes_emision:02d}"],
+        "leadtime_month": ["1", "2", "3", "4", "5", "6"],
+        "area": [15, -85, -60, -30],
+        "data_format": "netcdf",
+    },
+    "seas5_forecast.nc",
+)
 # Archivo de caché local para no volver a pedir la climatología todos los meses
 hc_file = "climatologia_ref_seas5.nc"
 
