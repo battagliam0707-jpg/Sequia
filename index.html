@@ -877,21 +877,50 @@
         let sequiaRiskMode = 'operativo';
         let sequiaRasterBounds = { west: -85.0, south: -60.0, east: -30.0, north: 15.0 };
         let latestCuencasCaptacionGeoJSON = { type: 'FeatureCollection', features: [] };
-          }
 
-     function computeSequiaScoreForMode(p, mode = sequiaRiskMode) {
+     function getSequiaColor(score, mode) {
+            if (mode === 'climatico') {
+                if (score >= 85) return '#b91c1c';
+                if (score >= 70) return '#f97316';
+                if (score >= 55) return '#facc15';
+                if (score >= 35) return '#e2e8f0';
+                if (score >= 18) return '#10b981';
+                return '#1d4ed8';
+            }
+            if (score >= 75) return '#b91c1c';
+            if (score >= 55) return '#f97316';
+            if (score >= 35) return '#facc15';
+            if (score >= 20) return '#10b981';
+            return '#1d4ed8';
+        }
+
+        function computeSequiaScoreForMode(p, mode = sequiaRiskMode) {
             const anom = Number(p.anomalia_pct ?? 0);
             const vol = Number(p.volumen_pct ?? 50);
 
             if (mode === 'climatico') {
-                // Mapeo directo al mismo índice de banda que el raster SEAS5 (0..5, donde 5 = Rojo < -25% y 0 = Azul > +15%)
-                if (anom < -25) return 95;       // Rojo: Sequía severa (< -25%)
-                if (anom < -12) return 80;       // Naranja: Déficit moderado (-25% a -12%)
-                if (anom < -4)  return 65;       // Amarillo: Levemente seco (-12% a -4%)
-                if (anom <= 4)  return 45;       // Gris claro: Normal (-4% a +4%)
-                if (anom <= 15) return 25;       // Verde: Ligeramente húmedo (+4% a +15%)
-                return 10;                       // Azul: Superávit (> +15%)
+                if (anom < -25) return 95;
+                if (anom < -12) return 80;
+                if (anom < -4)  return 65;
+                if (anom <= 4)  return 45;
+                if (anom <= 15) return 25;
+                return 10;
             }
+
+            const isDryZone = anom < -12;
+            const isMildDry = anom < -4 && anom >= -12;
+            const isLowDam = vol < 50;
+            const isMedDam = vol >= 50 && vol < 70;
+
+            if (isLowDam && isDryZone) return 90;
+            if ((isLowDam && isMildDry) || (isMedDam && isDryZone)) return 70;
+            if (isDryZone || isLowDam) return 52;
+            return 25;
+        }
+
+        function getDamSequiaScore(p) {
+            return computeSequiaScoreForMode(p, sequiaRiskMode);
+        }
 
             // RIESGO OPERATIVO:
             // Solo Rojo (>= 80) cuando embalse bajo (< 50%) Y cae en zona naranja o roja de sequía (anom < -12%)
