@@ -188,7 +188,7 @@ anio_emision = ahora_utc.year
 mes_emision = ahora_utc.month
 fecha_emision_str = f"{anio_emision}-{mes_emision:02d}-01"
 
-c = cdsapi.Client(
+c_cds = cdsapi.Client(
     retry_max=3,
     sleep_max=15,
     timeout=60,
