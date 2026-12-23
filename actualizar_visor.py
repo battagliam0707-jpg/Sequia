@@ -191,22 +191,41 @@ fecha_emision_str = f"{anio_emision}-{mes_emision:02d}-01"
 c_cds = cdsapi.Client()
 
 # 1. Pronóstico actual (6 meses hacia adelante desde el mes en curso)
-c_cds.retrieve(
-    "seasonal-monthly-single-levels",
-    {
-        "originating_centre": "ecmwf",
-        "system": "51",
-        "variable": "total_precipitation",
-        "product_type": "ensemble_mean",
-        "year": str(anio_emision),
-        "month": f"{mes_emision:02d}",
-        "leadtime_month": ["1", "2", "3", "4", "5", "6"],
-        "data_format": "netcdf",
-        "area": [15, -85, -60, -30],  # Norte, Oeste, Sur, Este
-    },
-    "seas5_forecast.nc",
-)
+import os
 
+# Archivo de caché local para no volver a pedir la climatología todos los meses
+hc_file = "climatologia_ref_seas5.nc"
+
+if not os.path.exists(hc_file):
+  print(
+      "Descargando climatología de referencia (solo la primera vez, 3"
+      " años)..."
+  )
+  c_cds.retrieve(
+      "seasonal-monthly-single-levels",
+      {
+          "originating_centre": "ecmwf",
+          "system": "51",
+          "variable": "total_precipitation",
+          "product_type": "monthly_mean",
+          "year": [
+              "2023",
+              "2024",
+              "2025",
+          ],  # Mucho más liviano que 1993-2016
+          "month": [
+              f"{mes_emision:02d}"
+          ],  # O el mismo mes que uses en el forecast (ej: "12")
+          "leadtime_month": ["1", "2", "3", "4", "5", "6"],
+          "area": [15, -85, -60, -30],
+          "data_format": "netcdf",
+      },
+      hc_file,
+  )
+else:
+  print(
+      f"Usando climatología en caché ({hc_file}). Se omite descarga histórica."
+  )
 # 2. Climatología / Hindcast del mismo mes (referencia histórica 1993-2016)
 c_cds.retrieve(
     "seasonal-monthly-single-levels",
