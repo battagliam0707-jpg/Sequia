@@ -188,7 +188,11 @@ anio_emision = ahora_utc.year
 mes_emision = ahora_utc.month
 fecha_emision_str = f"{anio_emision}-{mes_emision:02d}-01"
 
-c_cds = cdsapi.Client()
+c = cdsapi.Client(
+    retry_max=3,
+    sleep_max=15,
+    timeout=60,
+)
 
 # 1. Pronóstico actual (6 meses hacia adelante desde el mes en curso)
 c_cds.retrieve(
