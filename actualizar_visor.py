@@ -226,25 +226,9 @@ else:
   print(
       f"Usando climatología en caché ({hc_file}). Se omite descarga histórica."
   )
-# 2. Climatología / Hindcast del mismo mes (referencia histórica 1993-2016)
-c_cds.retrieve(
-    "seasonal-monthly-single-levels",
-    {
-        "originating_centre": "ecmwf",
-        "system": "51",
-        "variable": "total_precipitation",
-        "product_type": "ensemble_mean",
-        "year": [str(y) for y in range(1993, 2017)],
-        "month": f"{mes_emision:02d}",
-        "leadtime_month": ["1", "2", "3", "4", "5", "6"],
-        "data_format": "netcdf",
-        "area": [15, -85, -60, -30],
-    },
-    "seas5_hindcast.nc",
-)
 
 ds_fc = xr.open_dataset("seas5_forecast.nc")
-ds_hc = xr.open_dataset("seas5_hindcast.nc")
+ds_hc = xr.open_dataset(hc_file)
 
 var_fc = "tprate" if "tprate" in ds_fc.data_vars else list(ds_fc.data_vars)[0]
 var_hc = "tprate" if "tprate" in ds_hc.data_vars else list(ds_hc.data_vars)[0]
