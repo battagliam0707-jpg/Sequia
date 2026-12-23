@@ -2,7 +2,7 @@ name: Actualizar Visor Sequia SEAS5
 
 on:
   schedule:
-    - cron: '0 8 12 * *'
+    - cron: '0 8 6 * *'
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,9 @@ jobs:
           pip install -r requirements.txt
 
       - name: Ejecutar modelo hidrológico y exportar datos SEAS5
+        env:
+          CDSAPI_URL: https://cds.climate.copernicus.eu/api
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
         run: python actualizar_visor.py
 
       - name: Guardar y publicar datos de sequía actualizados
