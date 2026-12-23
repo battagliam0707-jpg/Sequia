@@ -918,29 +918,6 @@
             return 25;
         }
 
-        function computeSequiaScoreForMode(p, mode = sequiaRiskMode) {
-            const anom = Number(p.anomalia_pct ?? 0);
-            const vol = Number(p.volumen_pct ?? 50);
-
-            if (mode === 'climatico') {
-                if (anom < -25) return 95;
-                if (anom < -12) return 80;
-                if (anom < -4)  return 65;
-                if (anom <= 4)  return 45;
-                if (anom <= 15) return 25;
-                return 10;
-            }
-
-            const isDryZone = anom < -12;
-            const isMildDry = anom < -4 && anom >= -12;
-            const isLowDam = vol < 50;
-            const isMedDam = vol >= 50 && vol < 70;
-
-            if (isLowDam && isDryZone) return 90;
-            if ((isLowDam && isMildDry) || (isMedDam && isDryZone)) return 70;
-            if (isDryZone || isLowDam) return 52;
-            return 25;
-        }
 
         function getDamSequiaScore(p) {
             return computeSequiaScoreForMode(p, sequiaRiskMode);
