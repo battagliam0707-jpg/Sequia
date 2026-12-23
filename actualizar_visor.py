@@ -261,7 +261,6 @@ if med_hc < 1e-4:
 else:
     fc_mm_dia = fc_6m
     hc_mm_dia = hc_6m
-
 # Evitar explosión porcentual en zonas áridas (< 0.8 mm/día base) amortiguando el denominador
 denominador_estable = np.maximum(hc_mm_dia, 1.2)
 anomalia_pct = ((fc_mm_dia - hc_mm_dia) / denominador_estable) * 100.0
@@ -269,68 +268,35 @@ anomalia_pct = anomalia_pct.clip(-50.0, 50.0).rio.write_crs("EPSG:4326")
 anomalia_pct.rio.to_raster("anomalia_seas5_6m_sa.tif")
 
 # ==========================================
-# 3. CUENCAS AGUAS ARRIBA (HYDROBASINS LOCAL)
+# 4. EXPORTAR PNG (BANDA DISCRETA ESTILO NOAA), JSON Y GEOJSON
 # ==========================================
-print("Procesando cuencas HydroBASINS...")
-shp_cuencas = "hybas_sa_lev06_v1c.shp"
-if not os.path.exists(shp_cuencas):
-    with zipfile.ZipFile("hybas_sa_lev06_v1c.zip", "r") as z:
-        z.extractall(".")
+da_r = rioxarray.open_rasterio("anomalia_seas5_6m_sa.tif").squeeze()
+min_lon, min_lat, max_lon, max_lat = da_r.rio.bounds()
 
-cuencas = gpd.read_file(shp_cuencas).to_crs("EPSG:4326")
-aguas_arriba_map = {}
-for _, row in cuencas[["HYBAS_ID", "NEXT_DOWN"]].iterrows():
-    aguas_arriba_map.setdefault(row["NEXT_DOWN"], []).append(row["HYBAS_ID"])
-
-def obtener_subcuencas(hybas_id):
-    visitadas, pila = set(), [hybas_id]
-    while pila:
-        act = pila.pop()
-        if act not in visitadas:
-            visitadas.add(act)
-            pila.extend(aguas_arriba_map.get(act, []))
-    return list(visitadas)
-
-represas_cuenca = gpd.sjoin_nearest(represas.to_crs("EPSG:3857"), cuencas[["HYBAS_ID", "geometry"]].to_crs("EPSG:3857"), how="left").to_crs("EPSG:4326")
-
-poligonos, num_sub = [], []
-for _, row in represas_cuenca.iterrows():
-    ids = obtener_subcuencas(row["HYBAS_ID"])
-    num_sub.append(len(ids))
-    poligonos.append(unary_union(cuencas[cuencas["HYBAS_ID"].isin(ids)].geometry))
-
-gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
-# Muestreo directo en la coordenada exacta de cada represa para coincidir con el píxel del mapa
-# Promedio de cuenca cercana: buffer de 100 km alrededor de cada represa
-# (se usa EPSG:3857 para medir en metros y luego se vuelve a EPSG:4326)
-radio_metros = 100_000  # 100 km; puedes bajarlo a 50_000 (50 km) si quieres aún más local
-cuencas_cercanas = represas.to_crs("EPSG:3857").buffer(radio_metros).to_crs("EPSG:4326")
-
-stats = zonal_stats(cuencas_cercanas, "anomalia_seas5_6m_sa.tif", stats=["mean"], all_touched=True)
-
+# Muestrear DIRECTAMENTE desde da_r (la misma matriz que pinta el PNG)
 LIMITE = 30.0
 resultados_represas = {}
-for idx, s in enumerate(stats):
-    anom = round(float(s["mean"]), 1) if s["mean"] is not None else 0.0
+for idx, row in represas.iterrows():
+    val_px = float(da_r.sel(x=row["lon"], y=row["lat"], method="nearest").values)
+    anom = round(val_px, 1) if not np.isnan(val_px) else 0.0
     r_clima = round(float(np.clip(((LIMITE - anom) / (2.0 * LIMITE)) * 100.0, 0, 100)), 1)
-    vuln_embalse = 100.0 - float(represas.loc[idx, "nivel_embalse"])
+    vuln_embalse = 100.0 - float(row["nivel_embalse"])
     r_oper = round((0.65 * r_clima) + (0.35 * vuln_embalse), 1)
-    dam_id = represas.loc[idx, "id"]
+    dam_id = row["id"]
+
+    # Log de diagnóstico en Actions para verificar que coincide con el mapa
+    if dam_id in ["BELO_MONTE", "TUCURUI", "ITAIPU", "YACYRETA"]:
+        print(f"[DEBUG] {dam_id}: lon={row['lon']}, lat={row['lat']} -> anomalia_pct={anom}%")
+
     resultados_represas[dam_id] = {
-        "nivel_embalse": float(represas.loc[idx, "nivel_embalse"]),
-        "fuente_nivel": str(represas.loc[idx, "fuente_nivel"]),
-        "fecha_nivel": str(represas.loc[idx, "fecha_nivel"]),
+        "nivel_embalse": float(row["nivel_embalse"]),
+        "fuente_nivel": str(row["fuente_nivel"]),
+        "fecha_nivel": str(row["fecha_nivel"]),
         "anomalia_pct": anom,
         "riesgo_climatico": r_clima,
         "riesgo_operativo": r_oper,
         "subcuencas_aporte": int(num_sub[idx])
     }
-
-# ==========================================
-# 4. EXPORTAR PNG (BANDA DISCRETA ESTILO NOAA), JSON Y GEOJSON
-# ==========================================
-da_r = rioxarray.open_rasterio("anomalia_seas5_6m_sa.tif").squeeze()
-min_lon, min_lat, max_lon, max_lat = da_r.rio.bounds()
 
 vals = da_r.values.astype(float)
 # 6 bandas discretas claras (de sequía severa a muy húmedo)
