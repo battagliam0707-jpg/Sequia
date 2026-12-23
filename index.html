@@ -877,8 +877,9 @@
         let sequiaRiskMode = 'operativo';
         let sequiaRasterBounds = { west: -85.0, south: -60.0, east: -30.0, north: 15.0 };
         let latestCuencasCaptacionGeoJSON = { type: 'FeatureCollection', features: [] };
-        
- function computeSequiaScoreForMode(p, mode = sequiaRiskMode) {
+          }
+
+     function computeSequiaScoreForMode(p, mode = sequiaRiskMode) {
             const anom = Number(p.anomalia_pct ?? 0);
             const vol = Number(p.volumen_pct ?? 50);
 
