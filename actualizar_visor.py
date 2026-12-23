@@ -300,7 +300,8 @@ for _, row in represas_cuenca.iterrows():
     poligonos.append(unary_union(cuencas[cuencas["HYBAS_ID"].isin(ids)].geometry))
 
 gdf_captacion = gpd.GeoDataFrame(geometry=poligonos, crs="EPSG:4326")
-stats = zonal_stats(gdf_captacion, "anomalia_seas5_6m_sa.tif", stats=["mean"], all_touched=True)
+# Muestreo directo en la coordenada exacta de cada represa para coincidir con el píxel del mapa
+stats = zonal_stats(represas.geometry, "anomalia_seas5_6m_sa.tif", stats=["mean"], all_touched=True)
 
 LIMITE = 30.0
 resultados_represas = {}
