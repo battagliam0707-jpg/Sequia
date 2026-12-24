@@ -1,6 +1,6 @@
 {
   "fecha_emision": "2026-12-01",
-  "actualizado_utc": "23/12/2026 22:02 UTC",
+  "actualizado_utc": "24/12/2026 12:41 UTC",
   "bounds": {
     "west": -85.0,
     "south": -60.0,
@@ -108,9 +108,9 @@
       "subcuencas_aporte": 91
     },
     "HIDROITUANGO": {
-      "nivel_embalse": 76.8,
+      "nivel_embalse": 76.7,
       "fuente_nivel": "reservoirs.earth (Antioquia)",
-      "fecha_nivel": "2026-12-23",
+      "fecha_nivel": "2026-12-24",
       "anomalia_pct": 9.4,
       "riesgo_climatico": 34.3,
       "riesgo_operativo": 30.4,
@@ -144,12 +144,12 @@
       "subcuencas_aporte": 5
     },
     "GUAVIO": {
-      "nivel_embalse": 65.2,
+      "nivel_embalse": 64.8,
       "fuente_nivel": "reservoirs.earth (Cundinamarca)",
-      "fecha_nivel": "2026-12-23",
+      "fecha_nivel": "2026-12-24",
       "anomalia_pct": 5.1,
       "riesgo_climatico": 41.5,
-      "riesgo_operativo": 39.2,
+      "riesgo_operativo": 39.3,
       "subcuencas_aporte": 1
     },
     "EL_CHOCON": {
@@ -180,9 +180,9 @@
       "subcuencas_aporte": 1
     },
     "PENOL_GUATAPE": {
-      "nivel_embalse": 76.8,
+      "nivel_embalse": 76.7,
       "fuente_nivel": "reservoirs.earth (Antioquia)",
-      "fecha_nivel": "2026-12-23",
+      "fecha_nivel": "2026-12-24",
       "anomalia_pct": 0.6,
       "riesgo_climatico": 49.0,
       "riesgo_operativo": 40.0,
