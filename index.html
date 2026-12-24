@@ -674,10 +674,9 @@
                 stamp,
                 fileName,
                 displayDate: `${yyyy}-${mm}-${dd}`,
-                url: `https://ftp.cpc.ncep.noaa.gov/GIS/gfs_0.25/${fileName}`
+                url: './gfs_precip_latest.zip'
             };
         }
-
         function getForecastDayDisplayLabel(dayIdx) {
             const dt = new Date(Date.now() + dayIdx * 86400 * 1000);
             const shortDate = dt.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
