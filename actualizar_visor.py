@@ -390,3 +390,24 @@ if cds_disponible and os.path.exists("seas5_forecast.nc") and os.path.exists(hc_
     print("Exportados sequia_anomalia_6m.png, datos_sequia_seas5.json y cuencas_captacion.geojson correctamente.")
 else:
     print("Se omitió la actualización de SEAS5 porque Copernicus CDS no estuvo disponible. Se conservan los archivos actuales.")
+    # ==========================================
+# 5. DESCARGA LOCAL DE NOAA GFS (EVITA ERROR CORS)
+# ==========================================
+print("Descargando pronóstico diario NOAA GFS...")
+try:
+    ahora_gfs = datetime.now(timezone.utc)
+    descargado = False
+    for delta in range(0, 3):  # hoy, ayer, anteayer
+        fecha_gfs = (ahora_gfs - timedelta(days=delta)).strftime("%Y%m%d")
+        url_gfs = f"https://ftp.cpc.ncep.noaa.gov/GIS/gfs_0.25/gfs_precip_shp_tif_{fecha_gfs}.zip"
+        r_gfs = requests.get(url_gfs, timeout=30)
+        if r_gfs.ok and len(r_gfs.content) > 1000:
+            with open("gfs_precip_latest.zip", "wb") as f:
+                f.write(r_gfs.content)
+            print(f"Descargado NOAA GFS ({fecha_gfs}) en gfs_precip_latest.zip")
+            descargado = True
+            break
+    if not descargado:
+        print("Aviso: No se encontró un archivo reciente de NOAA GFS. Se mantiene el respaldo.")
+except Exception as e:
+    print(f"Aviso NOAA GFS (se mantiene respaldo): {e}")
